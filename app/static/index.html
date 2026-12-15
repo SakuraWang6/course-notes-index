@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>课件浏览与检索</title>
+  <link rel="stylesheet" href="/static/styles.css">
+  <script defer src="/static/app.js"></script>
+</head>
+<body>
+  <header class="toolbar">
+    <div class="deck-tools">
+      <button id="menu" class="icon" type="button" aria-label="切换幻灯片目录" title="切换幻灯片目录"
+              aria-expanded="true" aria-controls="sidebar">
+        <svg viewBox="0 0 20 20" aria-hidden="true">
+          <rect x="1.5" y="2.5" width="17" height="15" rx="1.5"/>
+          <path d="M7 3v14M4 6h.5M4 10h.5M4 14h.5"/>
+        </svg>
+      </button>
+      <select id="deck-select" aria-label="选择课件" disabled><option>打开课件…</option></select>
+    </div>
+    <form id="stepper" aria-label="翻页">
+      <button id="prev" type="button" class="icon" aria-label="上一页" title="上一页 (←)" disabled>◀</button>
+      <span id="page-counter">
+        <input id="page-input" inputmode="numeric" autocomplete="off" aria-label="跳转到页码" disabled>
+        <span aria-hidden="true">/</span>
+        <span id="page-count">–</span>
+      </span>
+      <button id="next" type="button" class="icon" aria-label="下一页" title="下一页 (→)" disabled>▶</button>
+    </form>
+    <form id="search" role="search">
+      <button class="icon" type="submit" aria-label="查找" title="查找 (Enter)">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="6"/><path d="m13 13 5 5"/></svg>
+      </button>
+      <input id="doc-filter" placeholder="查找幻灯片... ( / )" aria-label="查找幻灯片"
+             aria-keyshortcuts="/" autocomplete="off" spellcheck="false" disabled>
+      <button class="icon" id="clear" type="button" aria-label="清除查找" title="清除查找 (Esc)" hidden>
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 5 10 10M15 5 5 15"/></svg>
+      </button>
+    </form>
+    <button id="status" type="button" aria-expanded="false" aria-controls="routing" title="选择答题模型与测速">
+      <span id="status-text">自动选择</span>
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>
+    </button>
+    <aside id="routing" aria-label="选择答题模型与测速" hidden>
+      <h2>答题模型</h2>
+      <p id="last-route" aria-live="polite"></p>
+      <div id="route-data" role="radiogroup" aria-label="答题模型"></div>
+      <p id="route-error" role="alert"></p>
+      <div class="route-help">
+        <p id="route-hint"></p>
+        <p>字速含首字等待时间。测速只发送固定短句，付费模型可能计费。</p>
+      </div>
+    </aside>
+  </header>
+
+  <div class="workspace">
+    <aside id="sidebar" aria-labelledby="strip-heading">
+      <div class="strip-bar">
+        <h2 id="strip-heading" title="← → 翻页，查找时用 ↑ ↓ 或数字 1–9 切换匹配项">幻灯片目录</h2>
+        <span id="deck-count"></span>
+        <button id="back" type="button" hidden>返回全章 <kbd>Esc</kbd></button>
+      </div>
+      <nav id="filmstrip" aria-labelledby="strip-heading"></nav>
+    </aside>
+    <button id="curtain" aria-label="收起幻灯片目录" hidden></button>
+
+    <main>
+      <section id="canvas" aria-labelledby="caption">
+        <div class="canvas-bar">
+          <span id="caption" aria-live="polite"></span>
+          <button id="zoom" type="button" aria-pressed="false" aria-keyshortcuts="z">
+            <svg viewBox="0 0 20 20" aria-hidden="true">
+              <path d="M2 7V3h4m8 0h4v4M2 13v4h4m8 0h4v-4M6 10h8"/>
+              <path class="plus" d="M10 6v8"/>
+            </svg>
+            <span>放大 (Z)</span>
+          </button>
+        </div>
+        <div id="viewport" tabindex="0" aria-label="当前幻灯片">
+          <img id="main-slide-img" alt="" fetchpriority="high" hidden>
+          <article id="fallback" hidden></article>
+        </div>
+      </section>
+
+      <section id="notes" aria-label="备注栏">
+        <button id="notes-toggle" type="button" aria-expanded="true" aria-controls="notes-body" aria-keyshortcuts="n">
+          <svg viewBox="0 0 20 20" aria-hidden="true">
+            <path d="M2 3.5h16v9H2zM2 16.5h12"/>
+          </svg>
+          备注栏 (N)
+          <span id="note-label"></span>
+          <svg class="chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>
+        </button>
+        <div id="notes-body" tabindex="0">
+          <div id="notes-content"></div>
+          <p id="notice" role="status"></p>
+        </div>
+      </section>
+    </main>
+  </div>
+</body>
+</html>

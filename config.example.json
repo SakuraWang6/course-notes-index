@@ -1,0 +1,41 @@
+{
+  "groups": [
+    {
+      "group_id": "primary",
+      "base_url": "https://primary.example.invalid/v1",
+      "api_key_env": "COURSE_PRIMARY_KEY",
+      "models": ["example-chat"],
+      "ttft_timeout_sec": 5,
+      "total_timeout_sec": 35
+    },
+    {
+      "group_id": "secondary",
+      "base_url": "https://secondary.example.invalid/v1",
+      "api_key_env": "COURSE_SECONDARY_KEY",
+      "models": ["example-chat"],
+      "ttft_timeout_sec": 5,
+      "total_timeout_sec": 35
+    },
+    {
+      "group_id": "company_pool",
+      "scope": "company",
+      "strategy": "latency_round_robin",
+      "base_url": "https://intranet.example.invalid/v1",
+      "api_key_env": "COURSE_INTERNAL_KEY",
+      "models": ["DeepSeek-Local-01", "DeepSeek-Local-02", "DeepSeek-Local-03"]
+    },
+    {
+      "group_id": "local_ollama",
+      "provider": "ollama",
+      "base_url": "http://127.0.0.1:11434",
+      "models": ["qwen3.5:4b"],
+      "ttft_timeout_sec": 45,
+      "total_timeout_sec": 150,
+      "extra_body": {
+        "keep_alive": "30m",
+        "think": false,
+        "options": {"num_ctx": 8192}
+      }
+    }
+  ]
+}
