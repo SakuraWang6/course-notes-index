@@ -16,6 +16,7 @@ from typing import Any, AsyncIterator
 import httpx
 
 from app.config import configured_groups
+from app.prompts import QuestionKind
 
 logger = logging.getLogger(__name__)
 
@@ -344,7 +345,7 @@ class MultiModelRouter:
 
     async def _visible_text(
         self, node: ModelNode, messages: list[dict[str, str]], max_tokens: int,
-        temperature: float, metrics: dict[str, Any],
+        temperature: float, metrics: dict[str, Any], *, timeout: float,
     ) -> AsyncIterator[str]:
         client = await self._get_client()
         headers = {}
@@ -366,7 +367,7 @@ class MultiModelRouter:
         stripper = ThinkTagStripper()
         finished = False
         async with client.stream(
-            "POST", url, headers=headers, json=payload, timeout=node.total_timeout_sec,
+            "POST", url, headers=headers, json=payload, timeout=timeout,
         ) as response:
             response.raise_for_status()
             async for line in response.aiter_lines():
@@ -419,8 +420,14 @@ class MultiModelRouter:
     async def _attempt(
         self, node: ModelNode, messages: list[dict[str, str]], max_tokens: int,
         temperature: float, *, probe: bool = False, model_started: float | None = None,
+        question_type: QuestionKind | None = None,
     ) -> AsyncIterator[dict[str, Any]]:
         """Time one node. Only complete responses earn a speed measurement."""
+        # Resolve limits per attempt, including retries, without changing the shared node.
+        timeout = node.total_timeout_sec
+        if question_type == "essay" and node.model_id == "online:qwen4-max":
+            max_tokens = 4096
+            timeout = max(timeout, 50.0)
         metrics: dict[str, Any] = {}
         started = time.perf_counter()
         # A model can span several channels. Include time spent on earlier
@@ -431,9 +438,10 @@ class MultiModelRouter:
         chars = 0
         error = None
         try:
-            async with aclosing(self._visible_text(node, messages, max_tokens, temperature, metrics)) as pieces:
+            stream = self._visible_text(node, messages, max_tokens, temperature, metrics, timeout=timeout)
+            async with aclosing(stream) as pieces:
                 while True:
-                    budget = node.total_timeout_sec
+                    budget = timeout
                     if first_ms is None:
                         budget = min(budget, node.ttft_timeout_sec)
                     remaining = started + budget - time.perf_counter()
@@ -520,6 +528,7 @@ class MultiModelRouter:
         *,
         offline: bool = False,
         preferred_model: str | None = None,
+        question_type: QuestionKind | None = None,
         local_messages: Callable[[], list[dict[str, str]]] | None = None,
     ) -> AsyncIterator[dict[str, Any]]:
         candidates = self.build_candidate_chain(preferred_group, offline=offline, preferred_model=preferred_model)
@@ -537,7 +546,9 @@ class MultiModelRouter:
                 "model": node.model, "group_id": node.group_id, "fallback_level": attempt,
                 "model_id": node.model_id, "model_name": node.model_label, "local": node.local, "scope": node.scope,
             }
-            stream = self._attempt(node, prompt, max_tokens, temperature, model_started=model_started)
+            stream = self._attempt(
+                node, prompt, max_tokens, temperature, model_started=model_started, question_type=question_type,
+            )
             async with aclosing(stream) as events:
                 async for event in events:
                     if event["type"] == "error":

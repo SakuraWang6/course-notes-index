@@ -243,6 +243,7 @@ async def api_query_stream(req: QueryRequest) -> StreamingResponse:
             local_messages=local_messages,
             preferred_group=req.preferred_group,
             preferred_model=req.preferred_model,
+            question_type=kind,
             max_tokens=max_toks,
             temperature=0.05,
         ):

@@ -825,8 +825,16 @@ byId("menu").onclick = () => toggleStrip(byId("sidebar").hidden);
 byId("curtain").onclick = () => toggleStrip(false);
 byId("clear").onclick = byId("back").onclick = endSearch;
 byId("status").onclick = () => toggleRouting(byId("routing").hidden);
+
+// A click on a slide or button can leave it focused. Keep Tab available
+// there, but let keyboard users tab through controls without getting stuck.
+let pointerFocus = null;
+document.addEventListener("focusout", () => { pointerFocus = null; });
 document.addEventListener("click", event => {
-  if (!event.target.closest("#routing, #status")) toggleRouting(false);
+  if (event.target.closest("#routing, #status")) return;
+  toggleRouting(false);
+  pointerFocus = event.detail && event.target.closest("button, #viewport, #notes-body")
+    ? document.activeElement : null;
 });
 
 filter.addEventListener("paste", event => {
@@ -880,7 +888,9 @@ document.addEventListener("keydown", event => {
       else step(amount);
       break;
     }
-    case "h":
+    case "tab":
+      if (!search || event.shiftKey || !byId("routing").hidden) return;
+      if (event.target !== document.body && event.target !== pointerFocus) return;
       if (!event.repeat) toggleQuestion();
       break;
     case "n":
