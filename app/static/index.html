@@ -69,6 +69,9 @@
       <section id="canvas" aria-labelledby="caption">
         <div class="canvas-bar">
           <span id="caption" aria-live="polite"></span>
+          <button id="qa-toggle" type="button" aria-keyshortcuts="h" aria-controls="answer-body filmstrip" hidden>
+            <span>隐藏问答</span> <kbd>H</kbd>
+          </button>
           <button id="zoom" type="button" aria-pressed="false" aria-keyshortcuts="z">
             <svg viewBox="0 0 20 20" aria-hidden="true">
               <path d="M2 7V3h4m8 0h4v4M2 13v4h4m8 0h4v-4M6 10h8"/>
@@ -84,17 +87,22 @@
       </section>
 
       <section id="notes" aria-label="备注栏">
+        <div id="notes-resize" role="separator" tabindex="0" aria-orientation="horizontal"
+             aria-label="调整备注栏高度" aria-controls="notes-body" title="上下拖动或按 ↑ ↓ 调整高度，双击复原"></div>
         <button id="notes-toggle" type="button" aria-expanded="true" aria-controls="notes-body" aria-keyshortcuts="n">
           <svg viewBox="0 0 20 20" aria-hidden="true">
             <path d="M2 3.5h16v9H2zM2 16.5h12"/>
           </svg>
-          备注栏 (N)
+          <span id="notes-title">讲者备注</span> <kbd>N</kbd>
           <span id="note-label"></span>
           <svg class="chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>
         </button>
         <div id="notes-body" tabindex="0">
-          <div id="notes-content"></div>
-          <p id="notice" role="status"></p>
+          <div id="speaker-content"></div>
+          <div id="answer-body" hidden>
+            <div id="notes-content"></div>
+            <p id="notice" role="status"></p>
+          </div>
         </div>
       </section>
     </main>

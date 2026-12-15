@@ -9,11 +9,16 @@ const viewport = byId("viewport");
 const image = byId("main-slide-img");
 const fallback = byId("fallback");
 const notes = byId("notes-content");
+const notesBody = byId("notes-body");
+const notesPanel = byId("notes");
+const resizeBar = byId("notes-resize");
+const qaToggle = byId("qa-toggle");
 const notice = byId("notice");
 const narrow = matchMedia("(max-width: 780px)");
 const decks = new Map();
 let current;
 let search = null;
+const showingAnswer = () => search && !search.hidden;
 let stripDeck = null;
 
 function element(tag, className = "", text = "") {
@@ -92,7 +97,7 @@ function highlightSlide() {
   const active = byId(`slide-${current.deck.chapter_order}-${current.page}`);
   if (!active) return;
   active.setAttribute("aria-current", "page");
-  if (search?.hits.length) {
+  if (showingAnswer() && search.hits.length) {
     search.index = search.hits.findIndex(({slide}) =>
       slide.chapter_order === current.deck.chapter_order && slide.slide_no === current.page);
   }
@@ -114,6 +119,10 @@ function browseStrip(deck) {
 
 function renderHits(hits) {
   search.hits = hits;
+  if (search.hidden) return;
+  stripDeck = null;
+  byId("back").hidden = false;
+  byId("deck-count").textContent = "";
   byId("strip-heading").textContent = `匹配幻灯片 (${hits.length})`;
   if (!hits.length) {
     stripMessage("没有匹配的幻灯片");
@@ -154,11 +163,11 @@ function renderDetails() {
   const {deck, page, slide} = current;
   image.alt = slide ? slideTitle(slide) : `${deck.name} P.${page}`;
   if (!fallback.hidden) renderFallback();
-  if (!search) {
+  if (!showingAnswer()) {
     browseStrip(deck);
     const text = slide?.notes_text?.trim();
-    notes.replaceChildren(element("p", text ? "" : "muted",
-      text ? `讲者备注：${text}` : slide ? "当前幻灯片无讲者备注" : ""));
+    byId("speaker-content").replaceChildren(element("p", text ? "" : "muted",
+      text || (slide ? "当前幻灯片无讲者备注" : "")));
     byId("notes-body").scrollTop = 0;
   }
   highlightSlide();
@@ -176,7 +185,7 @@ async function loadDeck(deck) {
       renderDetails();
     }
   } catch {
-    if (current.deck === deck && !search) stripMessage("课件目录加载失败。", () => loadDeck(deck));
+    if (current.deck === deck && !showingAnswer()) stripMessage("课件目录加载失败。", () => loadDeck(deck));
   } finally {
     deck.loading = false;
   }
@@ -185,7 +194,7 @@ async function loadDeck(deck) {
 function showSlide(order, page, manual = true) {
   const deck = decks.get(order);
   if (!deck || !Number.isInteger(page) || page < 1 || page > deck.slide_count) return;
-  if (search && manual) search.navigated = true;
+  if (showingAnswer() && manual) search.navigated = true;
   const hit = search?.hits.find(h => h.slide.chapter_order === order && h.slide.slide_no === page);
   current = {deck, page, slide: deck.slides?.[page - 1] || hit?.slide};
   deckSelect.value = String(order);
@@ -538,10 +547,119 @@ function toggleStrip(open) {
   if (open && current) highlightSlide();
 }
 
-function setNotes(open) {
-  byId("notes").classList.toggle("collapsed", !open);
+// The split is measured against the workspace, leaving room for the slide.
+let savedHeight = Number(localStorage.getItem("lecture.notesHeight")) || null;
+let drag = null;
+function sizeNotes(height = savedHeight) {
+  const total = notesPanel.parentElement.clientHeight;
+  const max = Math.max(55, Math.floor(total * 0.78));
+  const min = Math.min(94, max);
+  const px = Math.min(max, Math.max(min, Math.round(height ?? Math.min(230, total * 0.45))));
+  notesPanel.style.setProperty("--notes-height", `${px}px`);
+  resizeBar.setAttribute("aria-valuemin", min);
+  resizeBar.setAttribute("aria-valuemax", max);
+  resizeBar.setAttribute("aria-valuenow", px);
+  resizeBar.setAttribute("aria-valuetext", `${px} 像素`);
+  return px;
+}
+
+function saveHeight(height) {
+  savedHeight = sizeNotes(height);
+  localStorage.setItem("lecture.notesHeight", savedHeight);
+}
+
+function resetHeight() {
+  savedHeight = null;
+  localStorage.removeItem("lecture.notesHeight");
+  sizeNotes();
+}
+
+function setNotes(open, remember = true) {
+  notesPanel.classList.toggle("collapsed", !open);
   byId("notes-toggle").setAttribute("aria-expanded", String(open));
-  byId("notes-body").hidden = !open;
+  resizeBar.hidden = notesBody.hidden = !open;
+  if (remember) localStorage.setItem("lecture.notesOpen", String(open));
+}
+
+resizeBar.onpointerdown = event => {
+  if (event.button !== 0 || drag) return;
+  drag = {id: event.pointerId, y: event.clientY, height: notesPanel.offsetHeight};
+  resizeBar.setPointerCapture(event.pointerId);
+  resizeBar.classList.add("dragging");
+};
+resizeBar.onpointermove = event => {
+  if (drag?.id === event.pointerId) sizeNotes(drag.height + drag.y - event.clientY);
+};
+resizeBar.onpointerup = event => {
+  if (drag?.id !== event.pointerId) return;
+  saveHeight(drag.height + drag.y - event.clientY);
+  resizeBar.releasePointerCapture(event.pointerId);
+};
+resizeBar.onlostpointercapture = () => {
+  drag = null;
+  resizeBar.classList.remove("dragging");
+  sizeNotes();
+};
+resizeBar.ondblclick = resetHeight;
+resizeBar.onkeydown = event => {
+  const step = event.shiftKey ? 48 : 16;
+  const heights = {ArrowUp: notesPanel.offsetHeight + step, ArrowDown: notesPanel.offsetHeight - step,
+    Home: 0, End: Infinity};
+  if (event.key === "Enter") resetHeight();
+  else if (Object.hasOwn(heights, event.key)) saveHeight(heights[event.key]);
+  else return;
+  event.preventDefault();
+  event.stopPropagation();
+};
+new ResizeObserver(() => sizeNotes()).observe(notesPanel.parentElement);
+
+// Original notes and the streamed answer have separate DOM and lifetimes.
+function showQuestionUI() {
+  const active = Boolean(showingAnswer());
+  byId("speaker-content").hidden = active;
+  byId("answer-body").hidden = !active;
+  byId("notes-title").textContent = active ? "答题结果" : "讲者备注";
+  byId("note-label").hidden = byId("last-route").hidden = !active;
+  qaToggle.hidden = !search;
+  qaToggle.setAttribute("aria-expanded", String(active));
+  qaToggle.querySelector("span").textContent = active ? "隐藏问答" : "恢复问答";
+  byId("clear").hidden = !filter.value && !active;
+}
+
+function toggleQuestion() {
+  if (!search) return;
+  toggleRouting(false);
+  filter.blur();
+  if (search.hidden) {
+    search.hidden = false;
+    filter.value = search.draft;
+    showQuestionUI();
+    setNotes(search.wasOpen, false);
+    if (search.hits.length || search.finished) renderHits(search.hits);
+    else {
+      byId("strip-heading").textContent = "匹配幻灯片 (0)";
+      byId("deck-count").textContent = "";
+      byId("back").hidden = false;
+      stripMessage("正在查找…");
+    }
+    if (search.anchor) showSlide(search.anchor.chapter, search.anchor.page, false);
+    notesBody.scrollTop = search.scroll;
+    toggleStrip(search.stripOpen);
+    return;
+  }
+  // Leave the network stream running in the answer container. While browsing,
+  // delayed hit updates must not replace the current slide or its notes.
+  Object.assign(search, {
+    hidden: true, draft: filter.value, wasOpen: !notesBody.hidden,
+    scroll: notesBody.scrollTop, stripOpen: !byId("sidebar").hidden,
+    anchor: search.navigated || search.hits.length
+      ? {chapter: current.deck.chapter_order, page: current.page} : null,
+  });
+  filter.value = "";
+  showQuestionUI();
+  setNotes(false, false);
+  if (narrow.matches) toggleStrip(false);
+  renderDetails();
 }
 
 function toggleZoom() {
@@ -560,6 +678,8 @@ function endSearch() {
   if (!search) return;
   search.controller.abort();
   search = null;
+  showQuestionUI();
+  notes.replaceChildren();
   notice.textContent = "";
   byId("note-label").textContent = "";
   byId("last-route").textContent = "";
@@ -578,7 +698,7 @@ async function startSearch(query) {
   byId("back").hidden = false;
   byId("clear").hidden = false;
   stripMessage("正在查找…");
-  setNotes(true);
+  showQuestionUI();
   notes.replaceChildren();
   byId("notes-body").scrollTop = 0;
   notice.textContent = "";
@@ -610,7 +730,7 @@ async function startSearch(query) {
   function fail(message) {
     byId("last-route").textContent = "本次答题未完成";
     if (!byId("routing").hidden) loadRoutes();
-    if (!search.hits.length) stripMessage("没有匹配的幻灯片");
+    if (!search.hidden && !search.hits.length) stripMessage("没有匹配的幻灯片");
     notice.textContent = message;
   }
 
@@ -675,6 +795,7 @@ async function startSearch(query) {
   } catch {
     if (!signal.aborted) fail("查找连接中断，请重新提交。");
   } finally {
+    if (!signal.aborted) search.finished = true;
     if (frame != null) {
       cancelAnimationFrame(frame);
       paintAnswer();
@@ -694,11 +815,12 @@ byId("stepper").onsubmit = event => {
 deckSelect.onchange = () => {
   const order = Number(deckSelect.value);
   deckSelect.blur();
-  endSearch();
+  if (!search?.hidden) endSearch();
   showSlide(order, 1);
 };
 byId("zoom").onclick = toggleZoom;
-byId("notes-toggle").onclick = () => setNotes(byId("notes-body").hidden);
+qaToggle.onclick = toggleQuestion;
+byId("notes-toggle").onclick = () => setNotes(notesBody.hidden);
 byId("menu").onclick = () => toggleStrip(byId("sidebar").hidden);
 byId("curtain").onclick = () => toggleStrip(false);
 byId("clear").onclick = byId("back").onclick = endSearch;
@@ -713,10 +835,10 @@ filter.addEventListener("paste", event => {
     event.preventDefault();
     const normalized = pasted.replace(/\s*[\r\n]+\s*/g, "  ").trim();
     filter.setRangeText(normalized, filter.selectionStart, filter.selectionEnd, "end");
-    byId("clear").hidden = !filter.value && !search;
+    byId("clear").hidden = !filter.value && !showingAnswer();
   }
 });
-filter.oninput = () => { byId("clear").hidden = !filter.value && !search; };
+filter.oninput = () => { byId("clear").hidden = !filter.value && !showingAnswer(); };
 byId("search").onsubmit = event => {
   event.preventDefault();
   const query = filter.value.trim();
@@ -754,18 +876,21 @@ document.addEventListener("keydown", event => {
     case "arrowup":
     case "arrowdown": {
       const amount = event.key === "ArrowUp" ? -1 : 1;
-      if (search) selectMatch(search.index + amount);
+      if (showingAnswer()) selectMatch(search.index + amount);
       else step(amount);
       break;
     }
+    case "h":
+      if (!event.repeat) toggleQuestion();
+      break;
     case "n":
-      setNotes(byId("notes-body").hidden);
+      if (!event.repeat) setNotes(notesBody.hidden);
       break;
     case "z":
       toggleZoom();
       break;
     default:
-      if (!search || !/^[1-9]$/.test(event.key)) return;
+      if (!showingAnswer() || !/^[1-9]$/.test(event.key)) return;
       selectMatch(Number(event.key) - 1);
   }
   event.preventDefault();
@@ -773,6 +898,9 @@ document.addEventListener("keydown", event => {
 
 narrow.addEventListener("change", () => toggleStrip(!narrow.matches));
 toggleStrip(!narrow.matches);
+sizeNotes();
+setNotes(localStorage.getItem("lecture.notesOpen") !== "false", false);
+showQuestionUI();
 updateSelection();
 loadRoutes();
 loadChapters();

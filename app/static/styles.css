@@ -165,6 +165,17 @@ svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width:
 /* Slide canvas */
 main, #canvas { flex: 1; }
 .canvas-bar { color: #505050; gap: 10px; padding: 0 10px 0 16px; }
+#caption { margin-right: auto; }
+#qa-toggle { flex: none; padding: 4px 6px; font-size: 12px; }
+#qa-toggle[aria-expanded="false"] { color: #194975; background: #f4f8fc; }
+#qa-toggle kbd, #notes-toggle kbd {
+  padding: 0 4px;
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--muted);
+  border: 1px solid #0002;
+  border-radius: 3px;
+}
 #zoom { flex: none; gap: 5px; padding: 4px 7px; }
 #zoom[aria-pressed="true"] .plus { display: none; }
 #viewport {
@@ -197,8 +208,32 @@ main, #canvas { flex: 1; }
 #viewport.zoomed #fallback { overflow: visible; }
 
 /* Speaker notes */
-#notes { flex: none; height: min(230px, 45%); border-top: 1px solid var(--line); background: white; }
-#notes.collapsed { height: 28px; }
+#notes { flex: none; position: relative; height: var(--notes-height, min(230px, 45%)); background: white; }
+#notes.collapsed { height: 28px; border-top: 1px solid var(--line); }
+#notes-resize {
+  position: relative;
+  flex: none;
+  height: 12px;
+  margin-top: -6px;
+  cursor: ns-resize;
+  touch-action: none;
+  background: linear-gradient(transparent 5px, #bcbcbc 5px 6px, transparent 6px);
+}
+#notes-resize::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 4px;
+  width: 48px;
+  height: 4px;
+  margin-left: -24px;
+  background: #919191;
+  border-radius: 4px;
+}
+#notes-resize:is(:hover, :focus-visible, .dragging)::after { background: #31669c; }
+body:has(#notes-resize.dragging) { user-select: none; cursor: ns-resize; }
+#notes-title { white-space: nowrap; }
+.collapsed #note-label { display: none; }
 #notes-toggle { flex: none; height: 27px; padding: 0 16px; gap: 7px; font-size: 12px; color: #474747; border-radius: 0; }
 #notes-toggle svg { width: 15px; height: 15px; }
 #note-label:not(:empty) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-left: 1px solid #ccc; padding-left: 9px; margin-left: 3px; }

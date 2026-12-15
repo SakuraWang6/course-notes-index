@@ -15,7 +15,7 @@ import re
 import sqlite3
 import sys
 import unicodedata
-from contextlib import AsyncExitStack, closing
+from contextlib import AsyncExitStack, aclosing, closing
 from pathlib import Path
 from statistics import mean, median
 from time import perf_counter
@@ -317,10 +317,91 @@ def print_summary(summary: dict) -> None:
     )
 
 
+def load_banks(banks: list[Path] | None, output: Path | None) -> list[dict]:
+    """Reject ambiguous IDs and malformed answer keys before calling any provider."""
+    seen = set()
+    rows = []
+    for bank in banks or [BENCHMARK]:
+        if output and bank.resolve() == output.resolve():
+            raise SystemExit("The output must not overwrite a question bank.")
+        if not bank.is_file():
+            raise SystemExit(f"Question bank not found: {bank.name}. Supply --bank PATH.")
+        entries = json.loads(bank.read_text(encoding="utf-8"))
+        if not isinstance(entries, list) or not entries:
+            raise SystemExit(f"Expected a non-empty JSON array in {bank.name}")
+        for i, q in enumerate(entries, 1):
+            if not isinstance(q, dict) or not isinstance(q.get("id"), str) or not q["id"].strip():
+                raise SystemExit(f"Missing question ID in {bank.name} row {i}")
+            qid, kind = q["id"], q.get("type")
+            if qid in seen:
+                raise SystemExit(f"Duplicate question ID: {qid}")
+            seen.add(qid)
+            if kind not in {"mcq", "tf", "short", "essay"}:
+                raise SystemExit(f"Invalid question type for {qid}")
+            if not isinstance(q.get("query"), str) or not q["query"].strip():
+                raise SystemExit(f"Empty prompt for {qid}")
+            pages = q.get("expected_slides")
+            if not isinstance(pages, list) or not pages or not all(
+                isinstance(page, dict) and type(page.get("chapter_order")) is int
+                and type(page.get("slide_no")) is int and page["slide_no"] > 0 for page in pages
+            ):
+                raise SystemExit(f"Invalid expected_slides for {qid}")
+            keywords = q.get("required_keywords")
+            if kind in {"short", "essay"}:
+                if not isinstance(keywords, list) or not keywords or not all(isinstance(k, str) and k.strip() for k in keywords):
+                    raise SystemExit(f"Missing keywords for {qid}")
+            elif kind == "tf" and q.get("expected_tf") not in ("正确", "错误"):
+                raise SystemExit(f"Invalid expected_tf for {qid}")
+            elif kind == "mcq" and not re.fullmatch("[A-E]+", str(q.get("expected_option"))):
+                raise SystemExit(f"Invalid expected_option for {qid}")
+            rows.append(q)
+    return rows
+
+
+async def retrieval_only(questions: list[dict], output: Path | None) -> int:
+    """Read exactly the first hits event. Never start the model stage or remote embeddings."""
+    from app.main import api_query_stream
+    from app.schemas import QueryRequest
+
+    rows = []
+    valid = slide_catalog()
+    if not valid:
+        raise SystemExit("Build the local course index first.")
+    for q in questions:
+        expected = {(p["chapter_order"], p["slide_no"]) for p in q["expected_slides"]}
+        if not expected <= valid:
+            raise SystemExit(f"Unknown page in {q['id']}: {sorted(expected - valid)}")
+        response = await api_query_stream(QueryRequest(query=q["query"], question_type=q["type"], offline=True))
+        async with aclosing(response.body_iterator) as events:
+            # The API always yields retrieval metadata, then lexical hits, before starting inference.
+            meta, event = await anext(events), await anext(events)
+            if not meta.startswith("event: meta") or not event.startswith("event: hits"):
+                raise RuntimeError("Expected the initial retrieval events")
+            payload = json.loads(event.split("data: ", 1)[1])
+        hits = [(h["slide"]["chapter_order"], h["slide"]["slide_no"]) for h in payload["hits"]]
+        exact = expected.intersection(hits)
+        rows.append({
+            "id": q["id"], "type": q["type"], "elapsed_ms": payload["elapsed_ms"],
+            "rank": next((i for i, h in enumerate(hits, 1) if h in expected), None),
+            "exact": bool(exact), "all_pages": exact == expected,
+            "near": any((c, p + offset) in expected for c, p in hits for offset in (-1, 0, 1)),
+            "expected": sorted(expected), "retrieved": hits,
+        })
+    summary = {
+        "questions": len(rows),
+        "first": sum(row["rank"] == 1 for row in rows),
+        **{key: sum(row[key] for row in rows) for key in ("exact", "all_pages", "near")},
+        "average_ms": round(mean(row["elapsed_ms"] for row in rows), 2),
+    }
+    print(json.dumps(summary))
+    if output:
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_text(json.dumps({"summary": summary, "results": rows}, ensure_ascii=False, indent=2) + "\n")
+    return 0
+
+
 async def run(args: argparse.Namespace) -> int:
-    if not BENCHMARK.is_file():
-        raise SystemExit("Provide your own tests/exam_benchmark.json as described in README.md.")
-    questions = json.loads(BENCHMARK.read_text(encoding="utf-8"))
+    questions = load_banks(args.bank, args.output)
     if args.ids:
         by_id = {q["id"]: q for q in questions}
         ids = list(dict.fromkeys(part for item in args.ids for part in item.split(",")))
@@ -329,6 +410,9 @@ async def run(args: argparse.Namespace) -> int:
             raise SystemExit(f"Unknown question IDs: {', '.join(unknown)}")
         questions = [by_id[qid] for qid in ids]
     questions = questions[:args.limit]
+    if args.retrieval_only:
+        sys.path.insert(0, str(ROOT))
+        return await retrieval_only(questions, args.output)
     pages = slide_catalog()
     results = []
     warmup_ok = warmup_ms = None
@@ -381,7 +465,9 @@ async def run(args: argparse.Namespace) -> int:
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--bank", type=Path, action="append", help="Question bank JSON, repeatable")
     target = parser.add_mutually_exclusive_group()
+    target.add_argument("--retrieval-only", action="store_true", help="Local retrieval only, no model calls")
     target.add_argument("--url", help=f"Server base URL (default {DEFAULT_URL})")
     target.add_argument("--inprocess", action="store_true", help="Call the local app via ASGITransport")
     parser.add_argument("--offline", action="store_true", help="Force local-only inference in process")

@@ -61,8 +61,14 @@ LibreOffice 只在预处理阶段转换文档和矢量图。每次使用独立�
 | `/` | 聚焦查找框，支持粘贴多行选择题 |
 | `←`、`→` | 上一页、下一页 |
 | `↑`、`↓` 或 `1` 至 `9` | 切换命中页 |
-| `N`、`Z` | 折叠备注、切换缩放 |
+| `H` | 隐藏问答，临时浏览课件。再按一次恢复问题、答案、页码和原先的展开状态 |
+| `N` | 收放备注栏。收起时提问仍会跳到命中页，答完也不会自动展开 |
+| `Z` | 切换缩放 |
 | `Esc` | 优先关闭模型面板，再清空查找 |
+
+退出输入框后可使用字母快捷键。隐藏期间仍会继续生成答案。问答仅保留在当前页面，清空查找、提交新问题或刷新都会丢弃上次回答。讲者备注与答题结果分开显示，不会写回课件。
+
+上下拖动备注栏顶部的横条可调节高度，双击恢复默认值。横条获得焦点时可用 `↑` 和 `↓` 微调，按住 `Shift` 加大步幅。浏览器记住高度和手动收放状态。
 
 ## 测试与自备题库
 
@@ -89,6 +95,26 @@ uv run --frozen python -m pytest -q
 ```bash
 uv run --frozen python scripts/eval_accuracy.py --offline --expect-model qwen3.5:4b --output data/eval_report.json
 ```
+
+### 比较不同渠道
+
+用 `--bank` 指定自己的题库，可重复传入多份文件，各题库之间的题号须唯一。默认使用 `tests/exam_benchmark.json`。`--per-type N` 按合并顺序取每种题型的前 N 题。
+
+```bash
+# 仅检测本机检索结果，不请求模型
+uv run --frozen python scripts/eval_accuracy.py --retrieval-only --output data/retrieval.json
+
+# 列出所有渠道，不发起推理
+uv run --frozen python scripts/compare_models.py --all --per-channel --list
+
+# 每种题型最多取两题，仅使用本机模型
+uv run --frozen python scripts/compare_models.py --scope local --per-channel --per-type 2 --output data/compare_local.json
+uv run --frozen python scripts/channel_report.py data/compare_local.json --output data/comparison.html
+```
+
+对照脚本默认只测本机，关闭远程向量检索。`--per-channel` 固定每个渠道独立作答，省略时同一模型的不同渠道可相互接替。若使用 `--scope company`、`--scope online` 或 `--all` 进行推理，问题和检索到的课件片段会发给所选服务，可能包含讲者备注，也可能产生费用。
+
+`channel_report.py` 可同时读取多份同题、同顺序的独立渠道记录。超时和截断计入失败率，HTML 报告的成绩和平均用时只统计完整回答。原始 JSON 汇总将未完成的题计零分。两种文件都含私有资料，请保存在本机。
 
 ## 提交代码前
 
